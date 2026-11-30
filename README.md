@@ -60,10 +60,6 @@ The demo data is stored in the visitor's browser, so each visitor gets an indepe
 
 Currently, contributions are needed **only for testing** purposes. If you're interested in helping out with testing, please reach out!
 
-## License
-
-This project is licensed under the **MIT License** – see the [LICENSE](https://opensource.org/licenses/MIT) file for details.
-
 <br />
 <br />
 
@@ -84,9 +80,3 @@ This project is licensed under the **MIT License** – see the [LICENSE](https:/
 - [ ] Thorough testing of the logic and potential optimization
 - [ ] Make it work publicly
 - [ ] Tests need recheck
-
-### TODO Frontend / UI / UX
-
-### TODO Backend
-
-- [ ] Configure item-specific color sets in the catalog
