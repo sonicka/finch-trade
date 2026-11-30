@@ -1,8 +1,13 @@
 import bcrypt from 'bcryptjs';
+import { createHash, randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { queryOne, runQuery } from '../utils.js';
-import { requireJwtSecret } from '../config/env.js';
+import { config, requireJwtSecret } from '../config/env.js';
 import { asyncHandler, HttpError } from '../errors.js';
+import {
+  isEmailConfigured,
+  sendPasswordResetEmail,
+} from '../services/emailService.js';
 import {
   MAX_EMAIL_LENGTH,
   MAX_PASSWORD_BYTES,
@@ -41,6 +46,9 @@ const isValidPassword = (value) =>
   Buffer.byteLength(value, 'utf8') <= MAX_PASSWORD_BYTES;
 
 const isUniqueViolation = (error) => error?.code === '23505';
+const PASSWORD_RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
+const PASSWORD_RESET_MESSAGE =
+  'If an account exists for that email, a password reset link will be sent shortly.';
 
 // Validates signup details, prevents duplicate accounts, hashes the password,
 // and returns a signed token for the new user.
@@ -140,6 +148,89 @@ export const login = asyncHandler(async (req, res) => {
   );
 
   return res.status(200).json({ token });
+});
+
+// Sends a one-time reset link without revealing whether the email is registered.
+export const requestPasswordReset = asyncHandler(async (req, res) => {
+  const body = isRecord(req.body) ? req.body : {};
+  const email = normalizeEmail(body.email);
+  if (!email) {
+    return res.status(400).json({ message: 'Enter a valid email address.' });
+  }
+  if (!isEmailConfigured()) {
+    return res
+      .status(503)
+      .json({ message: 'Password reset is temporarily unavailable.' });
+  }
+
+  const user = await queryOne(
+    'SELECT id, email FROM users WHERE LOWER(email) = $1',
+    [email],
+  );
+  if (user) {
+    const token = randomBytes(32).toString('hex');
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const expiresAt = new Date(Date.now() + PASSWORD_RESET_TOKEN_TTL_MS);
+
+    await runQuery(
+      `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (user_id) DO UPDATE
+       SET token_hash = EXCLUDED.token_hash,
+           expires_at = EXCLUDED.expires_at,
+           created_at = CURRENT_TIMESTAMP`,
+      [user.id, tokenHash, expiresAt],
+    );
+
+    const resetUrl = new URL('/reset-password', config.frontendUrl);
+    resetUrl.searchParams.set('token', token);
+    try {
+      await sendPasswordResetEmail(user.email, resetUrl.toString());
+    } catch (error) {
+      // Keep the response generic to prevent account enumeration.
+      console.error('Password reset email delivery failed:', error.message);
+    }
+  }
+
+  return res.status(200).json({ message: PASSWORD_RESET_MESSAGE });
+});
+
+// Atomically consumes a valid token while changing the password.
+export const resetPassword = asyncHandler(async (req, res) => {
+  const body = isRecord(req.body) ? req.body : {};
+  if (typeof body.token !== 'string' || !/^[a-f0-9]{64}$/i.test(body.token)) {
+    return res
+      .status(400)
+      .json({ message: 'This reset link is invalid or expired.' });
+  }
+  if (!isValidPassword(body.password)) {
+    return res.status(400).json({
+      message: `Password must be at least ${MIN_PASSWORD_LENGTH} characters and no more than ${MAX_PASSWORD_BYTES} bytes.`,
+    });
+  }
+
+  const tokenHash = createHash('sha256').update(body.token).digest('hex');
+  const hashedPassword = await bcrypt.hash(body.password, 10);
+  const result = await runQuery(
+    `WITH valid_token AS (
+       DELETE FROM password_reset_tokens
+       WHERE token_hash = $1 AND expires_at > CURRENT_TIMESTAMP
+       RETURNING user_id
+     )
+     UPDATE users
+     SET password = $2
+     WHERE id = (SELECT user_id FROM valid_token)
+     RETURNING id`,
+    [tokenHash, hashedPassword],
+  );
+
+  if (!result.changes) {
+    return res
+      .status(400)
+      .json({ message: 'This reset link is invalid or expired.' });
+  }
+
+  return res.status(200).json({ message: 'Your password has been reset.' });
 });
 
 // Returns the public profile fields for the user identified by the route ID.

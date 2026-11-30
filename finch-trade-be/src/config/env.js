@@ -18,6 +18,12 @@ const configuredTrustProxy = process.env.TRUST_PROXY_HOPS;
 export const config = Object.freeze({
   nodeEnv: process.env.NODE_ENV || 'development',
   port: parseIntegerSetting('PORT', configuredPort, 5000),
+  frontendUrl: process.env.FRONTEND_URL || 'http://localhost:5173',
+  smtpHost: process.env.SMTP_HOST,
+  smtpPort: parseIntegerSetting('SMTP_PORT', process.env.SMTP_PORT, 587),
+  smtpUser: process.env.SMTP_USER,
+  smtpPassword: process.env.SMTP_PASSWORD,
+  emailFrom: process.env.EMAIL_FROM,
   corsOrigins: (process.env.CORS_ORIGIN || 'http://localhost:5173')
     .split(',')
     .map((origin) => origin.trim())

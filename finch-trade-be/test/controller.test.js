@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { beforeEach, mock, test } from 'node:test';
 
 const calls = {
@@ -7,11 +8,13 @@ const calls = {
   deleteItem: [],
   deleteTrade: [],
   getTradeByUsers: [],
+  isEmailConfigured: [],
   insertItemTransaction: [],
   queryAll: [],
   queryOne: [],
   releaseTradeItems: [],
   runQuery: [],
+  sendPasswordResetEmail: [],
   transactions: [],
   updateTrade: [],
 };
@@ -28,11 +31,13 @@ const defaults = {
   deleteItem: async () => {},
   deleteTrade: async () => {},
   getTradeByUsers: async () => null,
+  isEmailConfigured: () => true,
   insertItemTransaction: async () => ({ lastID: 42 }),
   queryAll: async () => [],
   queryOne: async () => null,
   releaseTradeItems: async () => {},
   runQuery: async () => ({ lastID: 42, changes: 1 }),
+  sendPasswordResetEmail: async () => {},
   transaction: async (callback) => callback(client),
   updateTrade: async () => {},
 };
@@ -47,6 +52,12 @@ const queryAll = (...args) => record('queryAll', args);
 const queryOne = (...args) => record('queryOne', args);
 const releaseTradeItems = (...args) => record('releaseTradeItems', args);
 const runQuery = (...args) => record('runQuery', args);
+const sendPasswordResetEmail = (...args) =>
+  record('sendPasswordResetEmail', args);
+const isEmailConfigured = () => {
+  calls.isEmailConfigured.push([]);
+  return behavior.isEmailConfigured();
+};
 const archiveTrade = (...args) => record('archiveTrade', args);
 const deleteTrade = (...args) => record('deleteTrade', args);
 const getTradeByUsers = (...args) => record('getTradeByUsers', args);
@@ -65,6 +76,10 @@ const mockModule = (path, namedExports) =>
   mock.module(new URL(path, import.meta.url).href, { namedExports });
 
 mockModule('../src/utils.js', { queryAll, queryOne, runQuery });
+mockModule('../src/services/emailService.js', {
+  isEmailConfigured,
+  sendPasswordResetEmail,
+});
 mock.module(new URL('../src/models/db.js', import.meta.url).href, {
   defaultExport: db,
 });
@@ -93,7 +108,7 @@ const {
   postItemToDB,
 } = await import('../src/controllers/itemController.js');
 process.env.JWT_SECRET = 'backend-test-secret';
-const { editUser, signUp } =
+const { editUser, requestPasswordReset, resetPassword, signUp } =
   await import('../src/controllers/userController.js');
 const { MAX_ITEM_NAME_LENGTH } =
   await import('../../shared/src/constants/limits.js');
@@ -856,4 +871,79 @@ test('account edits validate passwords and map duplicate emails to conflict', as
 
   assert.equal(forwardedError.statusCode, 409);
   assert.equal(forwardedError.code, 'EMAIL_CONFLICT');
+});
+
+test('password reset requests do not reveal unknown email addresses', async () => {
+  const response = createResponse();
+
+  await requestPasswordReset(
+    { body: { email: 'unknown@example.com' } },
+    response,
+  );
+
+  assert.equal(response.statusCode, 200);
+  assert.match(response.body.message, /If an account exists/);
+  assert.equal(calls.sendPasswordResetEmail.length, 0);
+});
+
+test('password reset requests fail before account lookup when email is unconfigured', async () => {
+  behavior.isEmailConfigured = () => false;
+  const response = createResponse();
+
+  await requestPasswordReset({ body: { email: 'user@example.com' } }, response);
+
+  assert.equal(response.statusCode, 503);
+  assert.equal(calls.queryOne.length, 0);
+});
+
+test('password reset request stores only a token hash and emails the link', async () => {
+  behavior.queryOne = async () => ({ id: 17, email: 'user@example.com' });
+  const response = createResponse();
+
+  await requestPasswordReset(
+    { body: { email: ' USER@example.com ' } },
+    response,
+  );
+
+  const [, storedTokenHash, expiresAt] = calls.runQuery[0][1];
+  const [recipient, resetLink] = calls.sendPasswordResetEmail[0];
+  const token = new URL(resetLink).searchParams.get('token');
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(calls.queryOne[0][1][0], 'user@example.com');
+  assert.equal(recipient, 'user@example.com');
+  assert.match(token, /^[a-f0-9]{64}$/);
+  assert.equal(
+    storedTokenHash,
+    createHash('sha256').update(token).digest('hex'),
+  );
+  assert.ok(expiresAt instanceof Date);
+  assert.match(calls.runQuery[0][0], /ON CONFLICT \(user_id\) DO UPDATE/);
+});
+
+test('password reset validates the new password and consumes the token', async () => {
+  const invalidResponse = createResponse();
+  await resetPassword(
+    { body: { token: 'invalid', password: 'secure-password' } },
+    invalidResponse,
+  );
+  assert.equal(invalidResponse.statusCode, 400);
+  assert.equal(calls.runQuery.length, 0);
+
+  const token = 'a'.repeat(64);
+  const response = createResponse();
+  await resetPassword(
+    { body: { token, password: 'new-secure-password' } },
+    response,
+  );
+
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.body, {
+    message: 'Your password has been reset.',
+  });
+  assert.equal(
+    calls.runQuery[0][1][0],
+    createHash('sha256').update(token).digest('hex'),
+  );
+  assert.match(calls.runQuery[0][0], /DELETE FROM password_reset_tokens/);
 });

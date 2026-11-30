@@ -6,6 +6,7 @@ import Button from '../../shared/components/Button';
 import Card from '../../shared/components/Card';
 import FormInput from '../../shared/components/FormInput';
 import Spinner from '../../shared/components/Spinner';
+import ValidationHint from '../../shared/components/ValidationHint';
 import { logIn, signUp } from '../../api/api';
 import { useUserData } from '../../shared/context/UserProvider';
 import { LoginCredentials, SignUpData } from '../../shared/types';
@@ -21,23 +22,6 @@ type AuthRequest =
   | { mode: 'signup'; data: SignUpData };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-const ValidationHint: React.FC<{ message: string }> = ({ message }) => {
-  return (
-    <p
-      className="absolute left-0 top-[calc(100%+2px)] z-10 flex items-center gap-1.5 text-xs leading-4 text-red-700"
-      role="status"
-    >
-      <span
-        className="flex h-3.5 w-3.5 items-center justify-center rounded-full border border-current text-[9px] font-semibold leading-none"
-        aria-hidden="true"
-      >
-        !
-      </span>
-      {message}
-    </p>
-  );
-};
 
 const Login: React.FC = () => {
   const navigate = useNavigate();
@@ -203,6 +187,17 @@ const Login: React.FC = () => {
                 />
               )}
             </div>
+            {isLogin && (
+              <div className="-mt-4 text-right">
+                <button
+                  type="button"
+                  onClick={() => navigate('/forgot-password')}
+                  className="underline text-darkBeige hover:text-mediumBeige cursor-pointer"
+                >
+                  Forgot password?
+                </button>
+              </div>
+            )}
             {!isLogin && (
               <div className="relative">
                 <FormInput

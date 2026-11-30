@@ -26,9 +26,17 @@ pending. Both commands use the direct database URL when it is configured.
 
 The API limits JSON request bodies to 100 KB, and applies separate per-IP
 limits to login (10 requests per 15 minutes) and signup (5 requests per
-15 minutes). Configure `CORS_ORIGIN` as a comma-separated origin allowlist.
+15 minutes), and password reset requests (5 requests per 15 minutes).
+Configure `CORS_ORIGIN` as a comma-separated origin allowlist.
 When running behind a reverse proxy, set `TRUST_PROXY_HOPS` to the number of
 trusted proxy hops so rate limits use the client IP safely.
+
+Password reset links are valid for one hour and can only be used once. Configure
+`SMTP_HOST`, `SMTP_PORT`, and `EMAIL_FROM` in the backend environment to send
+reset emails; set `SMTP_USER` and `SMTP_PASSWORD` when the SMTP server requires
+authentication. Set `FRONTEND_URL` to the deployed frontend origin so links open
+the correct app. Reset requests deliberately use the same response for existing
+and unknown email addresses.
 
 Shared account and item input limits are defined in the repository-level
 `shared/src/constants/limits.js` module and used by both the backend and

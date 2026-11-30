@@ -30,6 +30,25 @@ export const logIn = async (credentials: LoginCredentials) => {
   return (data as { token: string }).token;
 };
 
+export const requestPasswordReset = async (
+  email: string,
+): Promise<{ message: string }> => {
+  return (await apiFetch('/api/users/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  })) as { message: string };
+};
+
+export const resetPassword = async (
+  token: string,
+  password: string,
+): Promise<{ message: string }> => {
+  return (await apiFetch('/api/users/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ token, password }),
+  })) as { message: string };
+};
+
 // users
 export const fetchUser = async (userId: number): Promise<User> => {
   return (await apiFetch(`/api/users/${userId}`)) as User;

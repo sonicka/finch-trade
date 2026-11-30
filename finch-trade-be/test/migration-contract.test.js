@@ -26,7 +26,18 @@ test('migrations are numbered and include the current schema fixes', async () =>
     '009_item_colors.sql',
     '010_import_item_catalog.sql',
     '011_remove_item_name_asterisks.sql',
+    '012_password_reset_tokens.sql',
   ]);
+
+  const resetTokens = await readBackendFile(
+    'migrations/012_password_reset_tokens.sql',
+  );
+  assert.match(
+    resetTokens,
+    /user_id INTEGER PRIMARY KEY REFERENCES users\(id\)/,
+  );
+  assert.match(resetTokens, /token_hash TEXT NOT NULL UNIQUE/);
+  assert.match(resetTokens, /expires_at TIMESTAMPTZ NOT NULL/);
 });
 
 test('item catalog migrations load per-item colors from versioned JSON data', async () => {
@@ -79,6 +90,14 @@ test('server security and error middleware are configured before routes', async 
   assert.match(server, /app\.use\(errorHandler\)/);
   assert.match(routes, /router\.post\('\/signup', signUpRateLimit, signUp\)/);
   assert.match(routes, /router\.post\('\/login', loginRateLimit, login\)/);
+  assert.match(
+    routes,
+    /router\.post\('\/forgot-password', passwordResetRateLimit, requestPasswordReset\)/,
+  );
+  assert.match(
+    routes,
+    /router\.post\('\/reset-password', passwordResetRateLimit, resetPassword\)/,
+  );
 });
 
 test('API aliases preserve camelCase and item creation requires a catalog item', async () => {
